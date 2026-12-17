@@ -7,6 +7,11 @@
 #include "build_internal.h"
 #include "git_hash.h"
 
+// For ioctl call to determine terminal width for printing
+#include <string.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
 extern int llvm_version_major;
 bool silence_deprecation;
 
@@ -47,33 +52,94 @@ const char *arch_os_target[ARCH_OS_TARGET_LAST + 1];
 #define PROJECT_FAIL_WITH_ERR(string, ...) do { fprintf(stderr, "Error: " string "\n\n", ##__VA_ARGS__); project_usage(); exit_compiler(EXIT_FAILURE); } while (0) /* NOLINT */
 #define FETCH_MSVC_FAIL_WITH_ERR(string, ...) do { fprintf(stderr, "Error: " string "\n\n", ##__VA_ARGS__);	fetch_msvc_usage();	exit_compiler(EXIT_FAILURE); } while (0) /* NOLINT */
 
+typedef struct
+{
+	const char* option;
+	const char* desc;
+} HelpEntry;
+
+typedef struct
+{
+	const char *name;
+	const HelpEntry *entries;
+	size_t entry_count;
+	bool short_help_only;
+} HelpGroup;
+
+static void print_help_group(bool full, const HelpGroup* group);
+
+const HelpEntry _project_commands[] = {
+	{ "init <project name>", "Initialize a new project structure." },
+	{ "init-lib <library name>", "Initialize a new library structure." },
+	{ "build [<target>]", "Build the target in the current project." },
+	{ "benchmark [<target>]", "Run the benchmarks for the target in the current project." },
+	{ "test [<target>]", "Run the unit tests for the target in the current project." },
+	{ "run [<target>] [-- [<arg1> ...]] ", "Run (and build if needed) the target in the current project." },
+	{ "project <subcommand> ...", "Manipulate or view project files." },
+	{ "docgen [<target> | <path1> <path2> ...]", "Generate documentation for a project target, or specific files and directories." },
+};
+
+const HelpEntry _standalone_commands[] = {
+	{ "compile <file1> [<file2> ...]", "Compile files without a project into an executable." },
+	{ "compile-run <file1> [<file2> ...] [-- [<arg1> ...]]", "Compile files then immediately run the result." },
+	{ "compile-only <file1> [<file2> ...]", "Compile files but do not perform linking." },
+	{ "compile-benchmark <file1> [<file2> ...]", "Compile files into a benchmark-executable and run benchmarks." },
+	{ "compile-test <file1> [<file2> ...]", "Compile files into a test-executable and run unit tests." },
+	{ "static-lib <file1> [<file2> ...]", "Compile files without a project into a static library." },
+	{ "dynamic-lib <file1> [<file2> ...]", "Compile files without a project into a dynamic library." },
+	{ "source-lib <file1> [<file2> ...]", "Pack files without a project into a source library (.c3l), use -o to set the library name." },
+};
+
+const HelpEntry _fetch_commands[] = {
+	{ "vendor-fetch <library> ...", "Fetches one or more libraries from the vendor collection." },
+	{ "fetch <library> ...", "Fetches one or more libraries." },
+	{ "fetch-list", "Prints all available libraries" },
+	{ "fetch-info <library>", "Prints info about a given library." },
+	{ "fetch-sdk <windows|macos|android> ...", "Fetches the SDK required for cross-compiling." },
+};
+
+#define COMMAND(_entries) (HelpGroup) { \
+		.name = NULL, \
+		.entries = _entries, .entry_count = sizeof(_entries) / sizeof(HelpEntry), \
+		.short_help_only = false, \
+	}
+
+const HelpGroup project_commands = COMMAND(_project_commands);
+const HelpGroup standalone_commands = COMMAND(_standalone_commands);
+const HelpGroup fetch_commands = COMMAND(_fetch_commands);
+
 static void usage(bool full)
 {
 	PRINTF("Usage: %s [<options>] <command> [<args>]", args[0]);
 	PRINTF("");
 	PRINTF("Commands:");
 	PRINTF("");
-	print_cmd("compile <file1> [<file2> ...]", "Compile files without a project into an executable.");
-	print_cmd("init <project name>", "Initialize a new project structure.");
-	print_cmd("init-lib <library name>", "Initialize a new library structure.");
-	print_cmd("build [<target>]", "Build the target in the current project.");
-	print_cmd("benchmark [<target>]", "Run the benchmarks for the target in the current project.");
-	print_cmd("test [<target>]", "Run the unit tests for the target in the current project.");
-	print_cmd("run [<target>] [-- [<arg1> ...]] ", "Run (and build if needed) the target in the current project.");
-	print_cmd("compile-run <file1> [<file2> ...] [-- [<arg1> ...]]", "Compile files then immediately run the result.");
-	print_cmd("compile-only <file1> [<file2> ...]", "Compile files but do not perform linking.");
-	print_cmd("compile-benchmark <file1> [<file2> ...]", "Compile files into a benchmark-executable and run benchmarks.");
-	print_cmd("compile-test <file1> [<file2> ...]", "Compile files into a test-executable and run unit tests.");
-	print_cmd("static-lib <file1> [<file2> ...]", "Compile files without a project into a static library.");
-	print_cmd("dynamic-lib <file1> [<file2> ...]", "Compile files without a project into a dynamic library.");
-	print_cmd("source-lib <file1> [<file2> ...]", "Pack files without a project into a source library (.c3l), use -o to set the library name.");
-	print_cmd("vendor-fetch <library> ...", "Fetches one or more libraries from the vendor collection.");
-	print_cmd("fetch <library> ...", "Fetches one or more libraries.");
-	print_cmd("fetch-list", "Prints all available libraries");
-	print_cmd("fetch-info <library>", "Prints info about a given library.");
-	print_cmd("project <subcommand> ...", "Manipulate or view project files.");
-	print_cmd("fetch-sdk <windows|macos|android> ...", "Fetches the SDK required for cross-compiling.");
-	print_cmd("docgen [<target> | <path1> <path2> ...]", "Generate documentation for a project target, or specific files and directories.");
+	print_help_group(full, &project_commands);
+	PRINTF("");
+	print_help_group(full, &standalone_commands);
+	PRINTF("");
+	print_help_group(full, &fetch_commands);
+	/* print_cmd("compile <file1> [<file2> ...]", "Compile files without a project into an executable."); */
+	/* print_cmd("init <project name>", "Initialize a new project structure."); */
+	/* print_cmd("init-lib <library name>", "Initialize a new library structure."); */
+	/* print_cmd("build [<target>]", "Build the target in the current project."); */
+	/* print_cmd("benchmark [<target>]", "Run the benchmarks for the target in the current project."); */
+	/* print_cmd("test [<target>]", "Run the unit tests for the target in the current project."); */
+	/* print_cmd("run [<target>] [-- [<arg1> ...]] ", "Run (and build if needed) the target in the current project."); */
+	/* print_cmd("compile-run <file1> [<file2> ...] [-- [<arg1> ...]]", "Compile files then immediately run the result."); */
+	/* print_cmd("compile-only <file1> [<file2> ...]", "Compile files but do not perform linking."); */
+	/* print_cmd("compile-benchmark <file1> [<file2> ...]", "Compile files into a benchmark-executable and run benchmarks."); */
+	/* print_cmd("compile-test <file1> [<file2> ...]", "Compile files into a test-executable and run unit tests."); */
+	/* print_cmd("static-lib <file1> [<file2> ...]", "Compile files without a project into a static library."); */
+	/* print_cmd("dynamic-lib <file1> [<file2> ...]", "Compile files without a project into a dynamic library."); */
+	/* print_cmd("source-lib <file1> [<file2> ...]", "Pack files without a project into a source library (.c3l), use -o to set the library name."); */
+	/* print_cmd("vendor-fetch <library> ...", "Fetches one or more libraries from the vendor collection."); */
+	/* print_cmd("fetch <library> ...", "Fetches one or more libraries."); */
+	/* print_cmd("fetch-list", "Prints all available libraries"); */
+	/* print_cmd("fetch-info <library>", "Prints info about a given library."); */
+	/* print_cmd("project <subcommand> ...", "Manipulate or view project files."); */
+	/* print_cmd("fetch-sdk <windows|macos|android> ...", "Fetches the SDK required for cross-compiling."); */
+	/* print_cmd("docgen [<target> | <path1> <path2> ...]", "Generate documentation for a project target, or specific files and directories."); */
 	PRINTF("");
 	full ? PRINTF("Options:") : PRINTF("Common options:");
 	print_opt("-h -hh --help", "Print the help, -h for the normal options, -hh for the full help.");
@@ -2462,9 +2528,168 @@ const char *arch_os_target[ARCH_OS_TARGET_LAST + 1] = {
 		[WINDOWS_X64] = "windows-x64",
 };
 
+/* Cache the terminal width to not call ioctl for every print */
+int _terminal_width = -1;
+const int min_terminal_width = 50;
+const int fallback_terminal_width = 80;
+
+static int get_terminal_width(void)
+{
+	if (_terminal_width <= 0)
+	{
+		struct winsize w;
+		/*
+		 * Querying stderr to work around piping to a pager.
+		 * Workaround does not work when stderr is also piped.
+		 */
+		if (ioctl(STDERR_FILENO, TIOCGWINSZ, &w) < 0)
+		{
+			/* ioctl() error, fall back to default 80 */
+			_terminal_width = fallback_terminal_width;
+		}
+		else if (w.ws_col > 0 && w.ws_col < min_terminal_width)
+		{
+			/* Cap to minimum of 60 to have some sane defaults */
+			_terminal_width = min_terminal_width;
+		}
+		else
+		{
+			_terminal_width = w.ws_col;
+		}
+	}
+	return _terminal_width;
+}
+
+const size_t indent = 2;
+const size_t gap = 4;
+const size_t new_line_desc_indent = indent + 2 * gap;
+
+static void print_long_description(const char *desc, size_t indent)
+{
+	size_t terminal_width = get_terminal_width();
+
+	if (terminal_width <= indent + 10)
+	{
+		/* Fallback to just dump the description on too small terminals */
+		printf("%*s%s\n", (int) indent, " ", desc);
+		return;
+	}
+
+	size_t available_width = terminal_width - indent;
+
+	const char *line_start = desc;
+	const char *p = desc;
+	const char *last_space = NULL;
+	size_t line_length = 0;
+
+	while (*p)
+	{
+		if (*p == ' ') last_space = p;
+
+		if (line_length >= available_width)
+		{
+			if (last_space && last_space > line_start)
+			{
+				size_t len = last_space - line_start;
+				printf(
+					"%*s%.*s\n",
+					(int)indent, "",
+					(int)len, line_start
+				);
+
+				p = last_space + 1;
+			}
+			else
+			{
+				// A single word exceeds the available width.
+				printf(
+					"%*s%.*s\n",
+					(int)indent, "",
+					(int)line_length, line_start
+				);
+			}
+
+			line_start = p;
+			last_space = NULL;
+			line_length = 0;
+		}
+		else
+		{
+			p++;
+			line_length++;
+		}
+	}
+
+	// Print the remaining text.
+	if (line_length > 0)
+	{
+		printf(
+			"%*s%.*s\n",
+			(int)indent, "",
+			(int)line_length, line_start
+		);
+	}
+}
+
+static void print_help_group(bool full, const HelpGroup* group)
+{
+	if (!full && group->short_help_only) return;
+
+	if (group->name)
+	{
+		printf("%s:", group->name);
+	}
+
+	/* Determine max group option length */
+	size_t max_option_len = 0;
+	size_t max_desc_len = 0;
+	for (size_t i = 0; i < group->entry_count; i++)
+	{
+		size_t option_len = strlen(group->entries[i].option);
+		if (option_len > max_option_len) max_option_len = option_len;
+
+		size_t desc_len = strlen(group->entries[i].desc);
+		if (option_len > max_desc_len) max_desc_len = desc_len;
+	}
+
+	size_t available_width = get_terminal_width();
+
+	bool print_desc_on_newline =
+		available_width < indent + max_option_len + gap + max_desc_len;
+
+	for (size_t i = 0; i < group->entry_count; i++)
+	{
+		if (print_desc_on_newline)
+		{
+			printf(
+				"%*s%-*s\n",
+				(int) indent, " ",
+				(int) max_option_len, group->entries[i].option
+			);
+			print_long_description(group->entries[i].desc, new_line_desc_indent);
+		}
+		else
+		{
+			printf(
+				"%*s%-*s%*s%s\n",
+				(int) indent, " ",
+				(int) max_option_len, group->entries[i].option,
+				(int) gap, " ",
+				group->entries[i].desc
+			);
+		}
+		size_t desc_len = strlen(group->entries[i].desc);
+	}
+}
+
 static void print_cmd(const char *command, const char *desc)
 {
-	printf("  %-51s %s\n", command, desc);
+	size_t command_len = strlen(command);
+	size_t desc_len = strlen(desc);
+	size_t terminal_width = get_terminal_width();
+
+	printf("  %s\n", command);
+	printf("      %s\n", desc);
 }
 
 static void print_opt(const char *option, const char *desc)
