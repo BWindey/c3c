@@ -72,22 +72,21 @@ const HelpEntry _project_commands[] = {
 	{ "init <project name>", "Initialize a new project structure." },
 	{ "init-lib <library name>", "Initialize a new library structure." },
 	{ "build [<target>]", "Build the target in the current project." },
-	{ "benchmark [<target>]", "Run the benchmarks for the target in the current project." },
-	{ "test [<target>]", "Run the unit tests for the target in the current project." },
-	{ "run [<target>] [-- [<arg1> ...]] ", "Run (and build if needed) the target in the current project." },
+	{ "benchmark [<target>]", "Run the benchmarks for the target." },
+	{ "test [<target>]", "Run the unit tests for the target." },
+	{ "run [<target>] [-- [<arg1> ...]] ", "Run (and build if needed) the target." },
 	{ "project <subcommand> ...", "Manipulate or view project files." },
-	{ "docgen [<target> | <path1> <path2> ...]", "Generate documentation for a project target, or specific files and directories." },
 };
 
 const HelpEntry _standalone_commands[] = {
-	{ "compile <file1> [<file2> ...]", "Compile files without a project into an executable." },
+	{ "compile <file1> [<file2> ...]", "Compile files into an executable." },
 	{ "compile-run <file1> [<file2> ...] [-- [<arg1> ...]]", "Compile files then immediately run the result." },
 	{ "compile-only <file1> [<file2> ...]", "Compile files but do not perform linking." },
 	{ "compile-benchmark <file1> [<file2> ...]", "Compile files into a benchmark-executable and run benchmarks." },
 	{ "compile-test <file1> [<file2> ...]", "Compile files into a test-executable and run unit tests." },
-	{ "static-lib <file1> [<file2> ...]", "Compile files without a project into a static library." },
-	{ "dynamic-lib <file1> [<file2> ...]", "Compile files without a project into a dynamic library." },
-	{ "source-lib <file1> [<file2> ...]", "Pack files without a project into a source library (.c3l), use -o to set the library name." },
+	{ "static-lib <file1> [<file2> ...]", "Compile files into a static library." },
+	{ "dynamic-lib <file1> [<file2> ...]", "Compile files into a dynamic library." },
+	{ "source-lib <file1> [<file2> ...]", "Pack files into a source library (.c3l), use -o to set the library name." },
 };
 
 const HelpEntry _fetch_commands[] = {
@@ -95,30 +94,35 @@ const HelpEntry _fetch_commands[] = {
 	{ "fetch <library> ...", "Fetches one or more libraries." },
 	{ "fetch-list", "Prints all available libraries" },
 	{ "fetch-info <library>", "Prints info about a given library." },
-	{ "fetch-sdk <windows|macos|android> ...", "Fetches the SDK required for cross-compiling." },
 };
 
-#define COMMAND(_entries) (HelpGroup) { \
-		.name = NULL, \
+const HelpEntry _other_commands[] = {
+	{ "fetch-sdk <windows|macos|android> ...", "Fetches the SDK required for cross-compiling." },
+	{ "docgen [<target> | <path1> <path2> ...]", "Generate documentation for a project target, or specific files and directories." },
+};
+
+#define COMMAND(_name, _entries) (HelpGroup) { \
+		.name = _name, \
 		.entries = _entries, .entry_count = sizeof(_entries) / sizeof(HelpEntry), \
 		.short_help_only = false, \
 	}
 
-const HelpGroup project_commands = COMMAND(_project_commands);
-const HelpGroup standalone_commands = COMMAND(_standalone_commands);
-const HelpGroup fetch_commands = COMMAND(_fetch_commands);
+const HelpGroup project_commands = COMMAND("Project commands", _project_commands);
+const HelpGroup standalone_commands = COMMAND("Non-project commands", _standalone_commands);
+const HelpGroup fetch_commands = COMMAND("Library fetch commands", _fetch_commands);
+const HelpGroup other_commands = COMMAND("Other commands", _other_commands);
 
 static void usage(bool full)
 {
 	PRINTF("Usage: %s [<options>] <command> [<args>]", args[0]);
-	PRINTF("");
-	PRINTF("Commands:");
 	PRINTF("");
 	print_help_group(full, &project_commands);
 	PRINTF("");
 	print_help_group(full, &standalone_commands);
 	PRINTF("");
 	print_help_group(full, &fetch_commands);
+	PRINTF("");
+	print_help_group(full, &other_commands);
 	/* print_cmd("compile <file1> [<file2> ...]", "Compile files without a project into an executable."); */
 	/* print_cmd("init <project name>", "Initialize a new project structure."); */
 	/* print_cmd("init-lib <library name>", "Initialize a new library structure."); */
@@ -140,7 +144,7 @@ static void usage(bool full)
 	/* print_cmd("project <subcommand> ...", "Manipulate or view project files."); */
 	/* print_cmd("fetch-sdk <windows|macos|android> ...", "Fetches the SDK required for cross-compiling."); */
 	/* print_cmd("docgen [<target> | <path1> <path2> ...]", "Generate documentation for a project target, or specific files and directories."); */
-	PRINTF("");
+	PRINTF("\n");
 	full ? PRINTF("Options:") : PRINTF("Common options:");
 	print_opt("-h -hh --help", "Print the help, -h for the normal options, -hh for the full help.");
 	print_opt("-V --version", "Print version information.");
@@ -2637,7 +2641,7 @@ static void print_help_group(bool full, const HelpGroup* group)
 
 	if (group->name)
 	{
-		printf("%s:", group->name);
+		printf("%s:\n", group->name);
 	}
 
 	/* Determine max group option length */
@@ -2646,10 +2650,10 @@ static void print_help_group(bool full, const HelpGroup* group)
 	for (size_t i = 0; i < group->entry_count; i++)
 	{
 		size_t option_len = strlen(group->entries[i].option);
-		if (option_len > max_option_len) max_option_len = option_len;
-
 		size_t desc_len = strlen(group->entries[i].desc);
-		if (option_len > max_desc_len) max_desc_len = desc_len;
+
+		if (option_len > max_option_len) max_option_len = option_len;
+		if (desc_len > max_desc_len)     max_desc_len = desc_len;
 	}
 
 	size_t available_width = get_terminal_width();
@@ -2678,16 +2682,11 @@ static void print_help_group(bool full, const HelpGroup* group)
 				group->entries[i].desc
 			);
 		}
-		size_t desc_len = strlen(group->entries[i].desc);
 	}
 }
 
 static void print_cmd(const char *command, const char *desc)
 {
-	size_t command_len = strlen(command);
-	size_t desc_len = strlen(desc);
-	size_t terminal_width = get_terminal_width();
-
 	printf("  %s\n", command);
 	printf("      %s\n", desc);
 }
