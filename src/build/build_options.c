@@ -68,16 +68,6 @@ typedef struct
 
 static void print_help_group(bool full, const HelpGroup* group);
 
-const HelpEntry _project_commands[] = {
-	{ "init <project name>", "Initialize a new project structure." },
-	{ "init-lib <library name>", "Initialize a new library structure." },
-	{ "build [<target>]", "Build the target in the current project." },
-	{ "benchmark [<target>]", "Run the benchmarks for the target." },
-	{ "test [<target>]", "Run the unit tests for the target." },
-	{ "run [<target>] [-- [<arg1> ...]] ", "Run (and build if needed) the target." },
-	{ "project <subcommand> ...", "Manipulate or view project files." },
-};
-
 const HelpEntry _standalone_commands[] = {
 	{ "compile <file1> [<file2> ...]", "Compile files into an executable." },
 	{ "compile-run <file1> [<file2> ...] [-- [<arg1> ...]]", "Compile files then immediately run the result." },
@@ -87,6 +77,16 @@ const HelpEntry _standalone_commands[] = {
 	{ "static-lib <file1> [<file2> ...]", "Compile files into a static library." },
 	{ "dynamic-lib <file1> [<file2> ...]", "Compile files into a dynamic library." },
 	{ "source-lib <file1> [<file2> ...]", "Pack files into a source library (.c3l), use -o to set the library name." },
+};
+
+const HelpEntry _project_commands[] = {
+	{ "init <project name>", "Initialize a new project structure." },
+	{ "init-lib <library name>", "Initialize a new library structure." },
+	{ "build [<target>]", "Build the target in the current project." },
+	{ "benchmark [<target>]", "Run the benchmarks for the target." },
+	{ "test [<target>]", "Run the unit tests for the target." },
+	{ "run [<target>] [-- [<arg1> ...]] ", "Run (and build if needed) the target." },
+	{ "project <subcommand> ...", "Manipulate or view project files." },
 };
 
 const HelpEntry _fetch_commands[] = {
@@ -107,8 +107,8 @@ const HelpEntry _other_commands[] = {
 		.short_help_only = false, \
 	}
 
+const HelpGroup standalone_commands = COMMAND("Compile commands", _standalone_commands);
 const HelpGroup project_commands = COMMAND("Project commands", _project_commands);
-const HelpGroup standalone_commands = COMMAND("Non-project commands", _standalone_commands);
 const HelpGroup fetch_commands = COMMAND("Library fetch commands", _fetch_commands);
 const HelpGroup other_commands = COMMAND("Other commands", _other_commands);
 
@@ -116,9 +116,9 @@ static void usage(bool full)
 {
 	PRINTF("Usage: %s [<options>] <command> [<args>]", args[0]);
 	PRINTF("");
-	print_help_group(full, &project_commands);
-	PRINTF("");
 	print_help_group(full, &standalone_commands);
+	PRINTF("");
+	print_help_group(full, &project_commands);
 	PRINTF("");
 	print_help_group(full, &fetch_commands);
 	PRINTF("");
